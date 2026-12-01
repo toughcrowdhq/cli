@@ -1,5 +1,15 @@
 # @toughcrowd/cli
 
+## 0.10.0
+
+### Minor Changes
+
+- 44108fb: Add `--prompt-file` and repeatable `--attach` to `session new`, so a session can start from a prompt in a file and include supporting files for the agent. A missing prompt now reports `Prompt is required. Pass <prompt> or use --prompt-file <path>.` (exit code 2 is unchanged).
+
+### Patch Changes
+
+- ab59da4: Send an Idempotency-Key when cancelling or abandoning a session so the API accepts these requests.
+
 ## 0.9.0
 
 ### Minor Changes

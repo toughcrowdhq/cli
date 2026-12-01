@@ -3,6 +3,7 @@ import { ApiClientError } from "../api/errors.js";
 import { apiKeyEnvironmentVariable } from "../auth/credentials.js";
 import { AuthCommandError } from "../auth/errors.js";
 import { createSession } from "./api.js";
+import { readPromptFile, readSessionAttachments } from "./attachments.js";
 import { ConfigError, readConfig } from "../config.js";
 import { listAgentProfiles, validateSelection } from "../agent-profile.js";
 import { SessionCommandError } from "./errors.js";
@@ -23,7 +24,9 @@ export interface CreateSessionRuntime extends SessionRuntime {
 }
 
 export interface CreateSessionCommandOptions {
-  prompt: string;
+  prompt?: string;
+  promptFile?: string;
+  attach?: readonly string[];
   repo?: string;
   profile?: string;
   model?: string;
@@ -43,7 +46,7 @@ export async function create(
     const config =
       options.noDefaults === true ? undefined : await readConfig(runtime.env);
     const inputs = await resolveCreateSessionInputs({
-      prompt: options.prompt,
+      prompt: await readPromptOption(options),
       repo: options.repo,
       profile: options.profile,
       model: options.model,
@@ -55,6 +58,7 @@ export async function create(
       env: runtime.env,
       readGitOrigin: () => runtime.readGitOrigin(),
     });
+    const attachments = await readSessionAttachments(options.attach ?? []);
     const apiRuntime = await resolveAuthenticatedSessionApiRuntime(runtime);
     if (
       inputs.agentProfile?.source === "configuration" ||
@@ -92,6 +96,7 @@ export async function create(
       baseBranch: inputs.baseBranch,
       title: inputs.title,
       issueId: options.issueId,
+      attachments,
     });
 
     if (options.json === true) {
@@ -102,6 +107,27 @@ export async function create(
   } catch (error) {
     throw formatCreateFailure(error);
   }
+}
+
+async function readPromptOption(
+  options: Pick<CreateSessionCommandOptions, "prompt" | "promptFile">,
+): Promise<string> {
+  if (options.prompt != null && options.promptFile != null) {
+    throw new SessionCommandError(
+      "Use either <prompt> or --prompt-file, not both.",
+      2,
+    );
+  }
+  if (options.promptFile != null) {
+    return readPromptFile(options.promptFile);
+  }
+  if (options.prompt == null) {
+    throw new SessionCommandError(
+      "Prompt is required. Pass <prompt> or use --prompt-file <path>.",
+      2,
+    );
+  }
+  return options.prompt;
 }
 
 function readIdempotencyKey(value: string): string {

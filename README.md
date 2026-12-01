@@ -172,6 +172,20 @@ toughcrowd session new "Fix the flaky checkout test" --repo toughcrowdhq/app \
   --profile codex-cli-chatgpt --model gpt-5.6-sol --reasoning-effort high
 ```
 
+For longer instructions, read the prompt from a UTF-8 file with
+`--prompt-file` instead of passing `<prompt>`. Attach supporting files such as
+specs, design sources, or screenshots with `--attach`, once per file:
+
+```sh
+toughcrowd session new --prompt-file spec.md --repo toughcrowdhq/app \
+  --attach designs/Main.dc.html --attach designs/Main.png
+```
+
+The agent receives attachments as read-only files in its session, and their
+paths are added to the prompt. Up to 10 files can be attached, each at most
+10 MiB and 20 MiB in total; the CLI checks these limits before uploading.
+Without attachments, the request is unchanged.
+
 Use `--no-defaults` to bypass `TOUGHCROWD_AGENT_PROFILE`, `TOUGHCROWD_MODEL`,
 `TOUGHCROWD_REASONING_EFFORT`, and stored session preferences and request the
 server/profile defaults. It cannot be combined with `--profile`, `--model`, or

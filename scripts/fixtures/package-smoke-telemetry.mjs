@@ -93,7 +93,10 @@ try {
   reports = [];
   result = await run(["session", "new"]).completed;
   assert.equal(result.code, 2);
-  assert.equal(result.stderr, "error: missing required argument 'prompt'\n");
+  assert.equal(
+    result.stderr,
+    "Prompt is required. Pass <prompt> or use --prompt-file <path>.\n",
+  );
   assert.equal(reports[1].event.error.kind, "usage");
   reports = [];
   result = await run(["auth", "login"]).completed;
@@ -145,7 +148,8 @@ try {
           code: 2,
           outcome: "failure",
           stdout: "",
-          stderr: "error: missing required argument 'prompt'\n",
+          stderr:
+            "Prompt is required. Pass <prompt> or use --prompt-file <path>.\n",
         },
       ]) {
         reports = [];

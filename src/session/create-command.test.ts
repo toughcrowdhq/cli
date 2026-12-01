@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, mkdir, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CredentialStore } from "../auth/credentials.js";
@@ -6,7 +7,7 @@ import { runCli, type CliRuntime } from "../cli.js";
 
 const sessionNewHelp =
   [
-    "Usage: toughcrowd session new [options] <prompt>",
+    "Usage: toughcrowd session new [options] [prompt]",
     "",
     "Create a new coding-agent session",
     "",
@@ -14,6 +15,8 @@ const sessionNewHelp =
     "  prompt                       initial instruction for the coding agent",
     "",
     "Options:",
+    "  --prompt-file <path>         read the initial instruction from a file",
+    "  --attach <path>              attach a file for the agent to read (repeatable)",
     "  --repo <owner/name>          repository for the session",
     "  --profile <profile-id>       Agent Profile to use",
     "  --model <model>              model to use with the Agent Profile",
@@ -315,7 +318,7 @@ describe("session new command", () => {
     expect(missingExitCode).toBe(2);
     expect(missingPrompt.stdout.output).toBe("");
     expect(missingPrompt.stderr.output).toBe(
-      "error: missing required argument 'prompt'\n",
+      "Prompt is required. Pass <prompt> or use --prompt-file <path>.\n",
     );
     expect(emptyExitCode).toBe(2);
     expect(emptyPrompt.stderr.output).toBe("Prompt must not be empty.\n");
@@ -585,6 +588,307 @@ function createAuthenticatedRuntime(response: unknown) {
     fetch: createFetch(() => jsonResponse(response, 201)),
   });
 }
+
+describe("session new attachments and prompt files", () => {
+  const directories: string[] = [];
+
+  afterEach(async () => {
+    await Promise.all(
+      directories
+        .splice(0)
+        .map((directory) => rm(directory, { recursive: true, force: true })),
+    );
+  });
+
+  async function createDirectory(): Promise<string> {
+    const directory = await mkdtemp(join(tmpdir(), "toughcrowd-attach-test-"));
+    directories.push(directory);
+    return directory;
+  }
+
+  it("sends the prompt file and attachments as one multipart request", async () => {
+    const directory = await createDirectory();
+    await writeFile(
+      join(directory, "spec.md"),
+      "  Build the org admin pages  \n",
+    );
+    await writeFile(join(directory, "Main.dc.html"), "<x-dc></x-dc>");
+    await writeFile(
+      join(directory, "Main.png"),
+      new Uint8Array([137, 80, 78, 71]),
+    );
+    await writeFile(join(directory, "notes.bin"), "raw");
+    const fetch = createFetch(() =>
+      jsonResponse(createSessionResponse({ title: "Org admin" }), 201),
+    );
+    const runtime = createRuntime({
+      env: { TOUGHCROWD_API_KEY: "tc_secret" },
+      fetch,
+      createIdempotencyKey: () => "idem_attach_123",
+    });
+
+    const exitCode = await runCli(
+      [
+        "session",
+        "new",
+        "--prompt-file",
+        join(directory, "spec.md"),
+        "--attach",
+        join(directory, "Main.dc.html"),
+        "--attach",
+        join(directory, "Main.png"),
+        "--attach",
+        join(directory, "notes.bin"),
+        "--repo",
+        "acme/web",
+        "--profile",
+        "codex-cli-default",
+        "--title",
+        "Org admin",
+      ],
+      runtime,
+    );
+
+    expect(exitCode).toBe(0);
+    expect(runtime.stderr.output).toBe("");
+    expect(fetch.calls).toHaveLength(1);
+    expect(fetch.calls[0]).toMatchObject({
+      url: "https://api.toughcrowd.dev/api/sessions",
+      method: "POST",
+      authorization: "Bearer tc_secret",
+      idempotencyKey: "idem_attach_123",
+      contentType: null,
+    });
+    const form = fetch.calls[0].body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    const fields: [string, string][] = [];
+    const files: {
+      part: string;
+      name: string;
+      type: string;
+      bytes: number[];
+    }[] = [];
+    for (const [part, value] of form.entries()) {
+      if (typeof value === "string") {
+        fields.push([part, value]);
+      } else {
+        files.push({
+          part,
+          name: value.name,
+          type: value.type,
+          bytes: Array.from(new Uint8Array(await value.arrayBuffer())),
+        });
+      }
+    }
+    expect(fields).toEqual([
+      ["prompt", "Build the org admin pages"],
+      ["repository", "acme/web"],
+      ["agentProfile", "codex-cli-default"],
+      ["title", "Org admin"],
+    ]);
+    expect(files).toEqual([
+      {
+        part: "attachment.0.file",
+        name: "Main.dc.html",
+        type: "text/html",
+        bytes: Array.from(new TextEncoder().encode("<x-dc></x-dc>")),
+      },
+      {
+        part: "attachment.1.file",
+        name: "Main.png",
+        type: "image/png",
+        bytes: [137, 80, 78, 71],
+      },
+      {
+        part: "attachment.2.file",
+        name: "notes.bin",
+        type: "application/octet-stream",
+        bytes: [114, 97, 119],
+      },
+    ]);
+  });
+
+  it("keeps attachment-free requests as JSON", async () => {
+    const directory = await createDirectory();
+    await writeFile(join(directory, "spec.md"), "Fix checkout");
+    const fetch = createFetch(() =>
+      jsonResponse(createSessionResponse({ title: null }), 201),
+    );
+    const runtime = createRuntime({
+      env: { TOUGHCROWD_API_KEY: "tc_secret" },
+      fetch,
+    });
+
+    const exitCode = await runCli(
+      [
+        "session",
+        "new",
+        "--prompt-file",
+        join(directory, "spec.md"),
+        "--repo",
+        "acme/web",
+        "--profile",
+        "codex-cli-default",
+      ],
+      runtime,
+    );
+
+    expect(exitCode).toBe(0);
+    expect(fetch.calls[0].contentType).toBe("application/json");
+    expect(fetch.calls[0].body).toBe(
+      JSON.stringify({
+        prompt: "Fix checkout",
+        repository: "acme/web",
+        agentProfile: "codex-cli-default",
+      }),
+    );
+  });
+
+  it.each([
+    {
+      name: "a prompt argument and a prompt file",
+      args: (directory: string) => [
+        "Fix checkout",
+        "--prompt-file",
+        join(directory, "spec.md"),
+      ],
+      stderr: () => "Use either <prompt> or --prompt-file, not both.\n",
+    },
+    {
+      name: "a missing prompt file",
+      args: (directory: string) => [
+        "--prompt-file",
+        join(directory, "missing.md"),
+      ],
+      stderr: (directory: string) =>
+        `Prompt file ${join(directory, "missing.md")} does not exist.\n`,
+    },
+    {
+      name: "an empty prompt file",
+      args: (directory: string) => [
+        "--prompt-file",
+        join(directory, "empty.md"),
+      ],
+      stderr: () => "Prompt must not be empty.\n",
+    },
+    {
+      name: "a prompt file that is not UTF-8",
+      args: (directory: string) => [
+        "--prompt-file",
+        join(directory, "binary.md"),
+      ],
+      stderr: (directory: string) =>
+        `Prompt file ${join(directory, "binary.md")} is not valid UTF-8 text.\n`,
+    },
+    {
+      name: "a missing attachment",
+      args: (directory: string) => [
+        "Fix checkout",
+        "--attach",
+        join(directory, "missing.png"),
+      ],
+      stderr: (directory: string) =>
+        `Attachment ${join(directory, "missing.png")} does not exist.\n`,
+    },
+    {
+      name: "a directory attachment",
+      args: (directory: string) => [
+        "Fix checkout",
+        "--attach",
+        join(directory, "folder"),
+      ],
+      stderr: (directory: string) =>
+        `Attachment ${join(directory, "folder")} is not a file.\n`,
+    },
+    {
+      name: "more than ten attachments",
+      args: (directory: string) => [
+        "Fix checkout",
+        ...Array.from({ length: 11 }, () => [
+          "--attach",
+          join(directory, "spec.md"),
+        ]).flat(),
+      ],
+      stderr: () => "Too many attachments: at most 10 files can be attached.\n",
+    },
+    {
+      name: "an attachment over the per-file limit",
+      args: (directory: string) => [
+        "Fix checkout",
+        "--attach",
+        join(directory, "large.bin"),
+      ],
+      stderr: (directory: string) =>
+        `Attachment ${join(directory, "large.bin")} is larger than the 10 MiB per-file limit.\n`,
+    },
+    {
+      name: "attachments over the total limit",
+      args: (directory: string) => [
+        "Fix checkout",
+        "--attach",
+        join(directory, "eight-a.bin"),
+        "--attach",
+        join(directory, "eight-b.bin"),
+        "--attach",
+        join(directory, "eight-c.bin"),
+      ],
+      stderr: () => "Attachments are larger than the 20 MiB total limit.\n",
+    },
+  ])(
+    "rejects $name as a usage error before authentication",
+    async ({ args, stderr }) => {
+      const directory = await createDirectory();
+      await writeFile(join(directory, "spec.md"), "Fix checkout");
+      await writeFile(join(directory, "empty.md"), "  \n");
+      await writeFile(
+        join(directory, "binary.md"),
+        new Uint8Array([0xff, 0xfe]),
+      );
+      await mkdir(join(directory, "folder"));
+      await writeFile(join(directory, "large.bin"), "");
+      await truncate(join(directory, "large.bin"), 10 * 1024 * 1024 + 1);
+      for (const name of ["eight-a.bin", "eight-b.bin", "eight-c.bin"]) {
+        await writeFile(join(directory, name), "");
+        await truncate(join(directory, name), 8 * 1024 * 1024);
+      }
+      let credentialReads = 0;
+      const fetch = createFetch(() => {
+        throw new Error("No request should be sent");
+      });
+      const runtime = createRuntime({
+        fetch,
+        credentialStore: {
+          read() {
+            credentialReads += 1;
+            return Promise.resolve(null);
+          },
+          write() {
+            return Promise.resolve();
+          },
+        },
+      });
+
+      const exitCode = await runCli(
+        [
+          "session",
+          "new",
+          ...args(directory),
+          "--repo",
+          "acme/web",
+          "--profile",
+          "codex-cli-default",
+        ],
+        runtime,
+      );
+
+      expect(exitCode).toBe(2);
+      expect(credentialReads).toBe(0);
+      expect(fetch.calls).toHaveLength(0);
+      expect(runtime.stdout.output).toBe("");
+      expect(runtime.stderr.output).toBe(stderr(directory));
+    },
+  );
+});
 
 function createSessionResponse(options: { title: string | null }) {
   return {

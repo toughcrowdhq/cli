@@ -256,7 +256,7 @@ Commands:
   );
   assert(
     sessionHelpOutput.includes(
-      "  new [options] <prompt>          Create a new coding-agent session\n",
+      "  new [options] [prompt]          Create a new coding-agent session\n",
     ) &&
       sessionHelpOutput.includes(
         "  cancel [options] <session-id>   Cancel an active session\n",
@@ -265,7 +265,7 @@ Commands:
         "  abandon [options] <session-id>  Abandon an unshipped session\n",
       ) &&
       sessionNewHelpOutput.includes(
-        "Usage: toughcrowd session new [options] <prompt>\n",
+        "Usage: toughcrowd session new [options] [prompt]\n",
       ) &&
       sessionNewHelpOutput.includes(
         "  --profile <profile-id>       Agent Profile to use\n",

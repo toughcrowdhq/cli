@@ -140,6 +140,60 @@ describe("requestJson", () => {
     });
   });
 
+  it("sends a multipart form without overriding the fetch-generated content type", async () => {
+    const fetch = createFetch(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const form = new FormData();
+    form.append("prompt", "Fix checkout");
+
+    await requestJson({
+      method: "POST",
+      path: "/api/example",
+      authorization: "Bearer tc_secret",
+      idempotencyKey: "idem_123",
+      cliRequestId: "req_cli_123",
+      form,
+      fetch,
+      timers: immediateTimers,
+      metadata: stableMetadata,
+      decode: decodeOkResponse,
+    });
+
+    expect(fetch.calls[0].init.body).toBe(form);
+    expect(readHeaders(fetch.calls[0].init.headers)).toEqual({
+      accept: "application/json",
+      authorization: "Bearer tc_secret",
+      "idempotency-key": "idem_123",
+      "user-agent": "@toughcrowd/cli/1.2.3 node/22.14.0 linux/x64",
+      "x-request-id": "req_cli_123",
+      "x-toughcrowd-client": "@toughcrowd/cli/1.2.3",
+      "x-toughcrowd-runtime": "node/22.14.0; linux; x64",
+    });
+  });
+
+  it("rejects a request with both a JSON body and a form as a programmer error", async () => {
+    const fetch = createFetch(new Response(null, { status: 204 }));
+
+    await expect(
+      requestJson({
+        method: "POST",
+        path: "/api/example",
+        body: { prompt: "Fix checkout" },
+        form: new FormData(),
+        fetch,
+        timers: immediateTimers,
+        decode: decodeOkResponse,
+      }),
+    ).rejects.toThrow(
+      new TypeError("API request cannot send both a JSON body and a form"),
+    );
+    expect(fetch.calls).toHaveLength(0);
+  });
+
   it("omits authorization for public API operations", async () => {
     const fetch = createFetch(
       new Response(JSON.stringify({ ok: true }), {

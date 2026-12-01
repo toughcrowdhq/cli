@@ -396,7 +396,13 @@ function createSessionListCommand(runtime: CliRuntime): Command {
 function createSessionNewCommand(runtime: CliRuntime): Command {
   const command = new Command("new")
     .description("Create a new coding-agent session")
-    .argument("<prompt>", "initial instruction for the coding agent")
+    .argument("[prompt]", "initial instruction for the coding agent")
+    .option("--prompt-file <path>", "read the initial instruction from a file")
+    .option(
+      "--attach <path>",
+      "attach a file for the agent to read (repeatable)",
+      collectRepeatable,
+    )
     .option("--repo <owner/name>", "repository for the session")
     .option("--profile <profile-id>", "Agent Profile to use")
     .option("--model <model>", "model to use with the Agent Profile")
@@ -422,7 +428,7 @@ function createSessionNewCommand(runtime: CliRuntime): Command {
     .allowUnknownOption(false)
     .action(
       async (
-        prompt: string,
+        prompt: string | undefined,
         options: Omit<CreateSessionCommandOptions, "prompt" | "noDefaults"> & {
           defaults?: boolean;
         },
@@ -441,6 +447,8 @@ function createSessionNewCommand(runtime: CliRuntime): Command {
           },
           {
             prompt,
+            promptFile: options.promptFile,
+            attach: options.attach,
             repo: options.repo,
             profile: options.profile,
             model: options.model,
@@ -456,6 +464,13 @@ function createSessionNewCommand(runtime: CliRuntime): Command {
     );
 
   return configureNestedCommand(command, runtime);
+}
+
+function collectRepeatable(
+  value: string,
+  previous: string[] | undefined,
+): string[] {
+  return [...(previous ?? []), value];
 }
 
 function createSessionEndCommand(

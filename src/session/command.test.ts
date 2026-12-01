@@ -14,7 +14,7 @@ const sessionNamespaceHelp =
     "Commands:",
     "  list [options]                  List sessions visible to the authenticated",
     "                                  user",
-    "  new [options] <prompt>          Create a new coding-agent session",
+    "  new [options] [prompt]          Create a new coding-agent session",
     "  cancel [options] <session-id>   Cancel an active session",
     "  abandon [options] <session-id>  Abandon an unshipped session",
     "  help [command]                  display help for command",

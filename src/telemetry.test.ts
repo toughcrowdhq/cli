@@ -307,7 +307,8 @@ describe("CLI telemetry", () => {
       args: ["session", "new"],
       exitCode: 2,
       outcome: "failure",
-      stderr: "error: missing required argument 'prompt'\n",
+      stderr:
+        "Prompt is required. Pass <prompt> or use --prompt-file <path>.\n",
     },
   ])(
     "preserves the committed $outcome result when finalization is interrupted",

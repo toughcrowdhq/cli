@@ -37,6 +37,8 @@ interface RequestOptions {
   path: string;
   authorization?: string;
   body?: JsonValue;
+  /** Multipart body; fetch sets the content type and boundary. Mutually exclusive with body. */
+  form?: FormData;
   idempotencyKey?: string;
   cliRequestId?: string;
   signal?: AbortSignal;
@@ -74,6 +76,9 @@ async function request<T>(
   options: RequestOptions,
   decodeSuccess: (response: Response) => Promise<T>,
 ): Promise<T> {
+  if (options.body !== undefined && options.form !== undefined) {
+    throw new TypeError("API request cannot send both a JSON body and a form");
+  }
   const origin = parseApiOrigin(options.origin ?? defaultApiOrigin);
   const url = createApiUrl(origin, options.path);
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
@@ -103,7 +108,9 @@ async function request<T>(
       signal,
       ...(options.body !== undefined
         ? { body: JSON.stringify(options.body) }
-        : {}),
+        : options.form !== undefined
+          ? { body: options.form }
+          : {}),
     });
 
     receivedResponse = true;
